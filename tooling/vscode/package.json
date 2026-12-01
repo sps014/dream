@@ -447,11 +447,11 @@
     "watch": "tsc -watch -p ./"
   },
   "dependencies": {
-    "vscode-languageclient": "^11.0.0"
+    "vscode-languageclient": "^12.0.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@types/vscode": "1.125.0",
+    "@types/node": "^26.6.11",
+    "@types/vscode": "1.146.0",
     "typescript": "^7.0.2"
   }
 }

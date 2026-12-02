@@ -254,6 +254,9 @@ impl Compiler {
             self.raw_ir_intermediate,
         );
         field("options", options.as_bytes());
+        if self.reference_mir {
+            field("reference-mir", b"true");
+        }
         field("link", link_key.as_bytes());
         let toolchain = &self.toolchain_config;
         field("toolchain", toolchain.fingerprint().as_bytes());

@@ -40,9 +40,25 @@ def main():
     parser.add_argument("--concurrency", action="store_true", help="only concurrency-related case names")
     parser.add_argument("--release", action="store_true", help="optimized guest builds")
     parser.add_argument("--debug-info", action="store_true", help="include guest debugger information")
+    parser.add_argument("--differential", action="store_true", help="compare reference, debug, and release on native and Node")
+    parser.add_argument("--seed", type=int, help="override the fixed differential seed")
+    parser.add_argument("--cases", type=int, help="override the number of generated differential inputs")
     parser.add_argument("filter", nargs="?", help="case-name substring")
     args = parser.parse_args()
+    if args.differential and (args.native or args.node or args.both or args.concurrency
+                              or args.release or args.debug_info or args.filter):
+        parser.error("--differential always runs all profiles and both hosts")
+    if not args.differential and (args.seed is not None or args.cases is not None):
+        parser.error("--seed and --cases require --differential")
+    if args.seed is not None and not 0 <= args.seed < 2**64:
+        parser.error("--seed must be an unsigned 64-bit integer")
+    if args.cases is not None and args.cases < 0:
+        parser.error("--cases must be nonnegative")
     env = os.environ.copy()
+    if args.seed is not None:
+        env["DREAM_DIFFERENTIAL_SEED"] = str(args.seed)
+    if args.cases is not None:
+        env["DREAM_DIFFERENTIAL_CASES"] = str(args.cases)
     env["DREAM_CORPUS_HOSTS"] = "native,node" if args.both else "node" if args.node else "native"
     for key, value in [("DREAM_CORPUS_FILTER", args.filter),
                        ("DREAM_CORPUS_CONCURRENCY", "1" if args.concurrency else None),
@@ -52,12 +68,16 @@ def main():
             env.pop(key, None)
         else:
             env[key] = value
-    gpu_environment(env)
-    build = subprocess.run(["cargo", "build", "--workspace", "--quiet"], cwd=ROOT, env=env)
+    if not args.differential:
+        gpu_environment(env)
+    build_scope = ["-p", "dream", "--bin", "dream"] if args.differential else ["--workspace"]
+    build = subprocess.run(["cargo", "build", *build_scope, "--quiet"], cwd=ROOT, env=env)
     if build.returncode:
         return build.returncode
+    test = ("corpus::differential::differential_profiles" if args.differential
+            else "corpus::run::full_corpus")
     return subprocess.run([
-        "cargo", "test", "-p", "dream", "--test", "integration", "corpus::run::full_corpus",
+        "cargo", "test", "-p", "dream", "--test", "integration", test,
         "--", "--ignored", "--exact", "--nocapture",
     ], cwd=ROOT, env=env).returncode
 

@@ -63,6 +63,7 @@ pub struct Compiler {
     /// every runtime helper in the WAT (skips structural dead-function elimination). Release builds
     /// (`--release` / [`Compiler::with_release`]) turn this off for a trimmed, uninstrumented module.
     profile: dream_abi::profile::CompileProfile,
+    reference_mir: bool,
     /// When `true`, the compiler threads source-line info through HIR/MIR so the backend can emit
     /// source-line hooks / line directives for the interactive debugger. Off by default;
     /// enabled via the CLI `-g`/`--debug-info` flag or [`Compiler::with_debug_info`].
@@ -125,6 +126,7 @@ impl Compiler {
             target,
             toolchain_config,
             profile: dream_abi::profile::CompileProfile::Debug,
+            reference_mir: false,
             debug_info: false,
             perf_symbols: false,
             optimize: None,
@@ -227,6 +229,12 @@ impl Compiler {
     /// (does not clear a previously configured optimize level).
     pub fn with_release(mut self, on: bool) -> Self {
         self.profile = dream_abi::profile::CompileProfile::from_release(on);
+        self
+    }
+
+    /// Skip optional MIR passes while retaining the lowering required for execution.
+    pub fn with_reference_mir(mut self) -> Self {
+        self.reference_mir = true;
         self
     }
 

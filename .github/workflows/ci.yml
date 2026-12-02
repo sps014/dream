@@ -496,6 +496,9 @@ jobs:
           python3 scripts/test_corpus.py ${{ matrix.corpus }} 2>&1 | tee target/corpus-${{ matrix.key }}.log || status=$?
           kill "$monitor"
           exit "$status"
+      - name: Differential compiler profiles
+        if: matrix.key == 'debug'
+        run: python3 scripts/test_corpus.py --differential
       - name: Preserve corpus results and compilation timings
         if: always()
         uses: actions/upload-artifact@v7
@@ -504,6 +507,7 @@ jobs:
           path: |
             target/corpus-${{ matrix.key }}.log
             target/cargo-timings/*.html
+            target/differential/failure.dream
           retention-days: 7
           if-no-files-found: ignore
 

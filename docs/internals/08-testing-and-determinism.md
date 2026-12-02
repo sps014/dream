@@ -161,6 +161,24 @@ python3 scripts/test_corpus.py --both
 
 Shared Dream assertions validate the same behavior independently on native and Node. Isolated output and trap cases also compare guest stdout after newline normalization; diagnostics and exit statuses are checked separately. Target-width expectations belong in the Dream assertions. The corpus inventory audit checks that sources are registered once and that expected-output sidecars are absent.
 
+### Differential execution across compiler profiles
+
+Run `python3 scripts/test_corpus.py --differential` to check generated programs on native and Node.
+Each host runs the reference MIR pipeline at `-O0`, the normal debug pipeline, and the release
+pipeline. Reference MIR retains the ABI and ownership preparation required to run the program.
+Each run must agree with the expected output computed from the input values.
+
+The regular CI job uses seed 42 and 16 generated inputs. The nightly job uses a rotating date seed
+and 128 inputs. Both batches also include fixed boundary cases. On failure, the runner prints the
+seed, input count, host, and profile. It tries to remove cases while keeping a failure and writes
+the resulting program to `target/differential/failure.dream`.
+
+Replay a batch with its recorded seed and input count.
+
+```bash
+python3 scripts/test_corpus.py --differential --seed 42 --cases 16
+```
+
 ### Web server soak — `soak::web_task_and_websocket_soak` (`tests/soak/`)
 
 An ignored, local-only test that runs `tests/soak/service.dream` under steady HTTP, upload,

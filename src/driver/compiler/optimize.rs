@@ -18,6 +18,10 @@ impl Compiler {
             self.output_kind,
             crate::driver::output::OutputKind::Executable
         );
+        if self.reference_mir {
+            dream_mir::passes::prepare_reference_module(&mut mir, interner, dump);
+            return mir;
+        }
         {
             let _phase = tracing::info_span!("compile_phase", phase = "module_passes").entered();
             if self.profile().is_debug() {

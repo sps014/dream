@@ -1,5 +1,6 @@
 //! The probe corpus: shared Dream projects and process/compiler fixtures with inline assertions.
 
+mod differential;
 mod error;
 mod isolated;
 mod project;

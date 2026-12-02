@@ -169,6 +169,13 @@ fn module_stage<T>(pass: &'static str, run: impl FnOnce() -> T) -> T {
     run()
 }
 
+/// Keep the ABI and ownership lowering shared with production builds so the result is executable.
+pub fn prepare_reference_module(mir: &mut Mir, interner: &TypeInterner, dump: &mut MirDump) {
+    prepare_ownership(mir, interner, dump, None);
+    crate::verify::assert_inserted_tokens(mir, interner);
+    crate::verify::assert_module(mir, interner);
+}
+
 pub fn prepare_debug_module(
     mir: &mut Mir,
     interner: &TypeInterner,

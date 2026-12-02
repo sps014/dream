@@ -183,7 +183,7 @@ pub(super) fn project_tests(case: &Case, cfg: CfgSymbols) -> Vec<String> {
     found.tests.into_iter().map(|test| test.name).collect()
 }
 
-fn check<T>(run: impl FnOnce() -> T) -> Result<T, String> {
+pub(super) fn check<T>(run: impl FnOnce() -> T) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).map_err(|error| {
         error
             .downcast_ref::<String>()
@@ -203,23 +203,7 @@ fn run_fixture(case: Case, host: TestHost, release_build: bool) -> Option<String
         .tempdir()
         .unwrap();
     let config = corpus_config(release_build);
-    let target = if host == TestHost::Native {
-        Target::native()
-    } else {
-        Target::wasm32()
-    };
-    let output = tmp.path().join(if host == TestHost::Native {
-        "guest.ll"
-    } else {
-        "guest.wat"
-    });
-    let mut compiler = Compiler::new_with_toolchain_config(target, config.clone())
-        .with_render_diagnostics(false)
-        .with_release(release_build)
-        .with_debug_info(std::env::var_os("DREAM_CORPUS_DEBUG_INFO").is_some());
-    if host == TestHost::Node {
-        compiler = compiler.with_runtimes(vec![dream::driver::js_runtime::JsRuntimeTarget::Node]);
-    }
+    let (compiler, output) = fixture_compiler(host, release_build, tmp.path(), &config);
     let result = compiler.compile(
         &case.source().to_string_lossy().into_owned(),
         &output.to_string_lossy(),
@@ -248,49 +232,7 @@ fn run_fixture(case: Case, host: TestHost, release_build: bool) -> Option<String
         return None;
     }
     result.unwrap_or_else(|error| panic!("{}: {error:?}", case.stem));
-    let mut command = if host == TestHost::Native {
-        let opt = if release_build {
-            OptLevel::O3
-        } else {
-            OptLevel::O0
-        };
-        let bin = dream::execution::llvm::compile_llvm(
-            &config,
-            &output,
-            dream::execution::llvm::NativeBuildOptions {
-                codegen_units: &[],
-                target: dream_abi::target::TargetSpec::host(),
-                opt_ll: None,
-                opt_remarks: None,
-                opt,
-                profile: dream_abi::profile::CompileProfile::from_release(release_build),
-                debug: false,
-                pgo: &dream::execution::native::Pgo::Off,
-                icon: None,
-                relocatable: false,
-                output_kind: dream::driver::output::OutputKind::Executable,
-            },
-        )
-        .unwrap();
-        dream::execution::native::native_command(
-            &config,
-            &bin,
-            &output.to_string_lossy(),
-            Some(Path::new(env!("CARGO_MANIFEST_DIR"))),
-        )
-        .unwrap()
-    } else {
-        let script = tmp.path().join("run.mjs");
-        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/dream.js");
-        std::fs::write(&script, format!(
-            "import {{ pathToFileURL }} from 'node:url';\nconst {{ run }} = await import(pathToFileURL({}).href);\nawait run({}, {{stdout: s => process.stdout.write(s), leakReport: true}});\n",
-            serde_json::to_string(&runtime.to_string_lossy()).unwrap(),
-            serde_json::to_string(&output.with_extension("wasm").to_string_lossy()).unwrap(),
-        )).unwrap();
-        let mut command = Command::new("node");
-        command.arg(script).current_dir(env!("CARGO_MANIFEST_DIR"));
-        command
-    };
+    let mut command = fixture_command(host, release_build, &config, &output).unwrap();
     if case.stem == "process_args_basic" {
         command.args([
             "alpha",
@@ -340,13 +282,90 @@ fn run_fixture(case: Case, host: TestHost, release_build: bool) -> Option<String
     Some(stdout)
 }
 
+pub(super) fn fixture_compiler(
+    host: TestHost,
+    release_build: bool,
+    directory: &Path,
+    config: &Arc<ToolchainConfig>,
+) -> (Compiler, std::path::PathBuf) {
+    let target = if host == TestHost::Native {
+        Target::native()
+    } else {
+        Target::wasm32()
+    };
+    let output = directory.join(if host == TestHost::Native {
+        "guest.ll"
+    } else {
+        "guest.wat"
+    });
+    let mut compiler = Compiler::new_with_toolchain_config(target, config.clone())
+        .with_render_diagnostics(false)
+        .with_release(release_build)
+        .with_debug_info(std::env::var_os("DREAM_CORPUS_DEBUG_INFO").is_some());
+    if host == TestHost::Node {
+        compiler = compiler.with_runtimes(vec![dream::driver::js_runtime::JsRuntimeTarget::Node]);
+    }
+    (compiler, output)
+}
+
+pub(super) fn fixture_command(
+    host: TestHost,
+    release_build: bool,
+    config: &Arc<ToolchainConfig>,
+    output: &Path,
+) -> Result<Command, String> {
+    Ok(if host == TestHost::Native {
+        let opt = if release_build {
+            OptLevel::O3
+        } else {
+            OptLevel::O0
+        };
+        let bin = dream::execution::llvm::compile_llvm(
+            config,
+            output,
+            dream::execution::llvm::NativeBuildOptions {
+                codegen_units: &[],
+                target: dream_abi::target::TargetSpec::host(),
+                opt_ll: None,
+                opt_remarks: None,
+                opt,
+                profile: dream_abi::profile::CompileProfile::from_release(release_build),
+                debug: false,
+                pgo: &dream::execution::native::Pgo::Off,
+                icon: None,
+                relocatable: false,
+                output_kind: dream::driver::output::OutputKind::Executable,
+            },
+        )
+        .map_err(|error| error.to_string())?;
+        dream::execution::native::native_command(
+            config,
+            &bin,
+            &output.to_string_lossy(),
+            Some(Path::new(env!("CARGO_MANIFEST_DIR"))),
+        )
+        .map_err(|error| error.to_string())?
+    } else {
+        let script = output.with_file_name("run.mjs");
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/dream.js");
+        std::fs::write(&script, format!(
+            "import {{ pathToFileURL }} from 'node:url';\nconst {{ run }} = await import(pathToFileURL({}).href);\nawait run({}, {{stdout: s => process.stdout.write(s), leakReport: true}});\n",
+            serde_json::to_string(&runtime.to_string_lossy()).unwrap(),
+            serde_json::to_string(&output.with_extension("wasm").to_string_lossy()).unwrap(),
+        )).map_err(|error| error.to_string())?;
+        let mut command = Command::new("node");
+        command.arg(script).current_dir(env!("CARGO_MANIFEST_DIR"));
+        command
+    })
+}
+
 fn assert_fragments(text: &str, want: &str, stem: &str) {
     for needle in want.lines().map(str::trim).filter(|line| !line.is_empty()) {
         assert!(text.contains(needle), "{stem}: missing {needle:?}\n{text}");
     }
 }
 
-fn capture(mut command: Command, stdin: Option<&[u8]>) -> Output {
+pub(super) fn capture(mut command: Command, stdin: Option<&[u8]>) -> Output {
     command
         .stdin(if stdin.is_some() {
             Stdio::piped()

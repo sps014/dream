@@ -1,0 +1,46 @@
+name: Nightly compiler differential tests
+
+on:
+  schedule:
+    - cron: "27 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  differential:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: compiler-differential
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.dream/toolchains/llvm-22.1.8
+            ~/.dream/toolchains/mold-3.0.0-331ac66
+            ~/.dream/toolchains/binaryen-133
+          key: differential-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch-dev-llvm.sh', 'crates/dream-abi/src/toolchain.rs') }}
+      - name: Install pinned LLVM and WASI toolchain
+        run: scripts/fetch-dev-llvm.sh
+      - name: Compare compiler profiles with a rotating seed
+        shell: bash
+        run: |
+          mkdir -p target/differential
+          python3 scripts/test_corpus.py --differential --seed "$(date -u +%Y%m%d)" --cases 128 \
+            2>&1 | tee target/differential/run.log
+      - name: Preserve the seed, results, and any reproducer
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: compiler-differential
+          path: target/differential/
+          if-no-files-found: ignore
+          retention-days: 14

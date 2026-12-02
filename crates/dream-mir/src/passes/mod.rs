@@ -75,8 +75,8 @@ pub use licm::Licm;
 pub use loop_unroll::LoopUnroll;
 pub use manager::PassManager;
 pub use module_pipeline::{
-    optimize_module, optimize_module_opts, prepare_debug_module, run_function_pipelines,
-    run_late_module_passes,
+    optimize_module, optimize_module_opts, prepare_debug_module, prepare_reference_module,
+    run_function_pipelines, run_late_module_passes,
 };
 pub use overflow_elim::OverflowElim;
 pub use prop::CopyConstProp;

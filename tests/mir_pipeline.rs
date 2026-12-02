@@ -226,6 +226,78 @@ fn checked_blocks_emit_overflow_intrinsics() {
     );
 }
 
+#[cfg(feature = "native")]
+#[test]
+fn reference_mir_preserves_arithmetic_for_the_backend() {
+    use dream::driver::compiler::Compiler;
+    use dream_mir::backend::Target;
+
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("constant.dream");
+    std::fs::write(&source, "fun main(): int { return 20 + 22; }").unwrap();
+    let source = source.display().to_string();
+    for reference in [false, true] {
+        let output = directory.path().join(format!("{reference}.ll"));
+        let compiler = Compiler::new(Target::native());
+        let compiler = if reference {
+            compiler.with_reference_mir()
+        } else {
+            compiler
+        };
+        compiler.compile(&source, output.to_str().unwrap()).unwrap();
+        let ir = std::fs::read_to_string(output).unwrap();
+        let body = common::ir_func_body(&ir, "main_dream");
+        assert_eq!(body.contains("add i32 20, 22"), reference, "{body}");
+    }
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn list_insertion_does_not_allocate_the_list_object_on_the_heap() {
+    use dream::driver::compiler::Compiler;
+    use dream_mir::backend::Target;
+
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("insertion.dream");
+    let output = directory.path().join("insertion.ll");
+    std::fs::write(
+        &source,
+        r#"
+        import system.collections;
+
+        @noinline
+        fun insert_in_middle(rounds: int): int {
+            let sum = 0;
+            let round = 0;
+            while round < rounds {
+                let list = List<int>(256);
+                let i = 0;
+                while i < 256 {
+                    list.insert(list.length / 2, i);
+                    i = i + 1;
+                }
+                sum = sum + list[list.length / 2];
+                round = round + 1;
+            }
+            return sum;
+        }
+
+        fun main(): int {
+            return insert_in_middle(5);
+        }
+    "#,
+    )
+    .unwrap();
+    Compiler::new(Target::native())
+        .with_release(true)
+        .compile(&source.display().to_string(), output.to_str().unwrap())
+        .unwrap();
+    let ir = std::fs::read_to_string(output).unwrap();
+    let body = common::ir_func_body(&ir, "insert_in_middle");
+    assert!(body.contains("@dream_array_"), "{body}");
+    assert!(!body.contains("@dream_malloc("), "{body}");
+}
+
 /// Compiles `source` with `--release --emit-llvm` and returns the LLVM-optimized module.
 #[cfg(feature = "native")]
 fn release_opt_ll(source: &str) -> String {

@@ -115,6 +115,9 @@ impl Compiler {
                     library::relativize_sources(&mut mir, main_file_path)?;
                 }
                 let store = modules.as_ref().and_then(|_| {
+                    if self.reference_mir {
+                        return None;
+                    }
                     ownership_store::OwnershipStore::new(
                         self.toolchain_config(),
                         main_file_path,

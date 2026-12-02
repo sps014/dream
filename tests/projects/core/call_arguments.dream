@@ -378,8 +378,9 @@ struct OrderAccumulator {
         this.value = value;
     }
 
-    public fun add(delta: int): void {
+    public fun add(delta: int): int {
         this.value = this.value + delta;
+        return this.value;
     }
 }
 
@@ -389,5 +390,16 @@ fun value_method_updates_receiver_after_evaluating_argument(): void {
     order_global = 1;
     accumulator.add(change_order_global());
     Assert.eq(order_global, 9);
+    Assert.eq(accumulator.value, 5);
+}
+
+fun add_previous_and_current(previous: OrderAccumulator, current: int): int {
+    return previous.value + current;
+}
+
+@test
+fun value_arguments_precede_mutating_methods_on_the_same_value(): void {
+    let accumulator = OrderAccumulator(3);
+    Assert.eq(add_previous_and_current(accumulator, accumulator.add(2)), 8);
     Assert.eq(accumulator.value, 5);
 }

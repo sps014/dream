@@ -302,7 +302,12 @@ pub fn lower_function(
 fn const_int_globals(hir: &Hir, interner: &TypeInterner) -> HashMap<u32, i64> {
     let mut m = HashMap::new();
     for g in &hir.globals {
-        if !g.is_const {
+        if !g.is_const
+            || matches!(
+                interner.kind(g.ty),
+                TyKind::Prim(PrimTy::Bool | PrimTy::Char)
+            )
+        {
             continue;
         }
         if let Some(init) = &g.init
@@ -792,13 +797,17 @@ fn const_int_value(
         HExprKind::SizeOf(ty) => Some(layouts.size_align(interner, *ty).0 as i64),
         HExprKind::AlignOf(ty) => Some(layouts.size_align(interner, *ty).1 as i64),
         HExprKind::IntLit(v) | HExprKind::EnumValue(v) => Some(*v),
-        HExprKind::BoolLit(v) => Some(*v as i64),
-        HExprKind::CharLit(c) => Some(*c as i64),
+        HExprKind::BoolLit(v) => Some(i64::from(*v)),
+        HExprKind::CharLit(c) => Some(i64::from(*c as u32)),
         HExprKind::Unary {
             op: dream_hir::UnOp::Neg,
             operand,
-            ..
-        } => const_int_value(operand, layouts, interner).map(|v| -v),
+            overflow,
+        } => {
+            let ty = crate::int_ty::IntTy::of_prim(interner, e.ty, layouts.target.ptr_size)?;
+            let value = -ty.value(const_int_value(operand, layouts, interner)?);
+            (*overflow != dream_hir::Overflow::Checked || ty.fits(value)).then(|| ty.wrap(value))
+        }
         _ => None,
     }
 }

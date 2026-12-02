@@ -192,3 +192,12 @@ fun high_unsigned_literals_compare_in_both_positions(): void {
     Assert.is_true(18446744073709551615uL > 0uL);
     Assert.is_true(0uL < 9223372036854775808uL);
 }
+
+const WRAPPED_LONG_MIN: long = -(-9223372036854775808L);
+const GLOBAL_TRUE: bool = true;
+
+@test
+fun global_constants_preserve_wrapping_and_type(): void {
+    Assert.eq(WRAPPED_LONG_MIN.to_string(), "-9223372036854775808");
+    Assert.eq(GLOBAL_TRUE.to_string(), "true");
+}

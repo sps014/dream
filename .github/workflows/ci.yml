@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
           cache: npm
@@ -189,7 +189,7 @@ jobs:
       - name: Build GPU host bundles with Windows shader targets
         if: runner.os == 'Windows'
         run: python crates/dream-host-gpu/tests/fixtures/make_bundles.py
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
       - name: JavaScript binding generator regressions
@@ -412,7 +412,7 @@ jobs:
       - name: Install sccache
         shell: bash
         run: scripts/ci/install-sccache.sh
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
       - name: JavaScript runtime storage and generated bundle

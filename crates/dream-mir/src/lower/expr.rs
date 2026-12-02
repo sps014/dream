@@ -7,6 +7,32 @@ use crate::int_ty::IntTy;
 use crate::{BinOp, UnOp};
 use dream_hir::{LocalId, Overflow};
 
+fn may_change_storage(expr: &HExpr) -> bool {
+    match &expr.kind {
+        HExprKind::IntLit(_)
+        | HExprKind::FloatLit(_)
+        | HExprKind::BoolLit(_)
+        | HExprKind::CharLit(_)
+        | HExprKind::StringLit(_)
+        | HExprKind::EnumValue(_)
+        | HExprKind::SizeOf(_)
+        | HExprKind::AlignOf(_)
+        | HExprKind::Var(_) => false,
+        HExprKind::Unary { operand, .. }
+        | HExprKind::Field { obj: operand, .. }
+        | HExprKind::Cast(operand)
+        | HExprKind::ArrayLen(operand)
+        | HExprKind::StrLen(operand)
+        | HExprKind::StrByteSize(operand) => may_change_storage(operand),
+        HExprKind::Binary { lhs, rhs, .. }
+        | HExprKind::Index {
+            array: lhs,
+            index: rhs,
+        } => may_change_storage(lhs) || may_change_storage(rhs),
+        _ => true,
+    }
+}
+
 impl Lowerer<'_> {
     /// True when `op` at result type `ty` has inputs it cannot represent, so a checked op needs
     /// a runtime check. Unsigned division cannot overflow.
@@ -89,6 +115,53 @@ impl Lowerer<'_> {
         }
     }
 
+    /// A variable operand names storage until the consuming MIR instruction executes.
+    /// Capture its value before lowering a sibling that could change the storage.
+    fn sequenced_operand(&mut self, expr: &HExpr, before_effect: bool) -> Operand {
+        let operand = self.lower_operand(expr);
+        if before_effect
+            && matches!(expr.kind, HExprKind::Var(_))
+            && matches!(operand, Operand::Copy(_))
+        {
+            let saved = self.b.new_temp(expr.ty);
+            self.b.assign(Place::Local(saved), Rvalue::Use(operand));
+            Operand::Copy(Place::Local(saved))
+        } else {
+            operand
+        }
+    }
+
+    fn lower_arguments<'e>(
+        &mut self,
+        args: impl IntoIterator<Item = &'e HExpr, IntoIter: Clone>,
+    ) -> Vec<Operand> {
+        let args = args.into_iter();
+        let last_effect = args
+            .clone()
+            .enumerate()
+            .filter_map(|(i, arg)| may_change_storage(arg).then_some(i))
+            .last()
+            .unwrap_or(0);
+        args.enumerate()
+            .map(|(i, arg)| self.sequenced_operand(arg, i < last_effect))
+            .collect()
+    }
+
+    fn binary_operand(&mut self, expr: &HExpr, op: BinOp, before_effect: bool) -> Operand {
+        let operand = self.sequenced_operand(expr, before_effect);
+        // An untyped Long payload above ulong's midpoint would compare as negative.
+        if op.is_comparison()
+            && matches!(operand, Operand::Const(Const::Long(v)) if v < 0)
+            && IntTy::of(self.interner, expr.ty, self.layouts.target.ptr_size) == Some(IntTy::ULong)
+        {
+            let local = self.b.new_temp(expr.ty);
+            self.b.assign(Place::Local(local), Rvalue::Use(operand));
+            Operand::Copy(Place::Local(local))
+        } else {
+            operand
+        }
+    }
+
     /// Lowers an expression into an rvalue (the form usable on an assignment RHS).
     pub(super) fn lower_rvalue(&mut self, e: &HExpr) -> Rvalue {
         dream_syntax::stack::grow(|| self.lower_rvalue_inner(e))
@@ -102,8 +175,8 @@ impl Lowerer<'_> {
                 rhs,
                 overflow,
             } if !op.is_logical() => {
-                let l = self.lower_operand(lhs);
-                let r = self.lower_operand(rhs);
+                let l = self.binary_operand(lhs, *op, may_change_storage(rhs));
+                let r = self.binary_operand(rhs, *op, false);
                 if *overflow == Overflow::Checked && self.can_overflow(*op, e.ty) {
                     Rvalue::CheckedBinary(*op, l, r)
                 } else {
@@ -126,7 +199,7 @@ impl Lowerer<'_> {
                 }
             }
             HExprKind::Call { callee, args } => {
-                let lowered = args.iter().map(|a| self.lower_operand(a)).collect();
+                let lowered = self.lower_arguments(args);
                 Rvalue::Call {
                     callee: self.lower_callee(callee),
                     args: lowered,
@@ -137,16 +210,19 @@ impl Lowerer<'_> {
                 callee,
                 args,
             } => {
-                let mut lowered = vec![self.lower_operand(receiver)];
-                lowered.extend(args.iter().map(|a| self.lower_operand(a)));
+                // Value methods receive the address of their receiver and may mutate it.
+                let snapshot = !self.interner.is_value_type(receiver.ty)
+                    && args.iter().any(may_change_storage);
+                let mut lowered = vec![self.sequenced_operand(receiver, snapshot)];
+                lowered.extend(self.lower_arguments(args));
                 Rvalue::Call {
                     callee: self.lower_callee(callee),
                     args: lowered,
                 }
             }
             HExprKind::IndirectCall { target, sig, args } => {
-                let t = self.lower_operand(target);
-                let lowered = args.iter().map(|a| self.lower_operand(a)).collect();
+                let t = self.sequenced_operand(target, args.iter().any(may_change_storage));
+                let lowered = self.lower_arguments(args);
                 Rvalue::IndirectCall {
                     target: t,
                     sig: *sig,
@@ -160,8 +236,8 @@ impl Lowerer<'_> {
                 sig,
                 args,
             } => {
-                let recv = self.lower_operand(receiver);
-                let lowered = args.iter().map(|a| self.lower_operand(a)).collect();
+                let recv = self.sequenced_operand(receiver, args.iter().any(may_change_storage));
+                let lowered = self.lower_arguments(args);
                 Rvalue::InterfaceCall {
                     receiver: recv,
                     iface_id: *iface_id,
@@ -181,7 +257,7 @@ impl Lowerer<'_> {
                 field_inits,
                 ..
             } => {
-                let lowered = args.iter().map(|a| self.lower_operand(a)).collect();
+                let lowered = self.lower_arguments(args);
                 let new = Rvalue::New {
                     def: *def,
                     ty: e.ty,
@@ -211,7 +287,7 @@ impl Lowerer<'_> {
                 }
             }
             HExprKind::UnionNew { def, variant, args } => {
-                let lowered = args.iter().map(|a| self.lower_operand(a)).collect();
+                let lowered = self.lower_arguments(args);
                 Rvalue::UnionNew {
                     def: *def,
                     ty: e.ty,
@@ -237,8 +313,7 @@ impl Lowerer<'_> {
                 }
             }
             HExprKind::Index { array, index } => {
-                let base = self.operand_into_local(array);
-                let idx = self.lower_operand(index);
+                let (base, idx) = self.index_operands(array, index);
                 Rvalue::Use(Operand::Copy(Place::index(base, idx)))
             }
             HExprKind::Discriminant(v) => Rvalue::Discriminant {
@@ -285,12 +360,16 @@ impl Lowerer<'_> {
             HExprKind::Zero => Rvalue::Zero(e.ty),
             HExprKind::StrLen(a) => Rvalue::StrLen(self.lower_operand(a)),
             HExprKind::StrByteSize(a) => Rvalue::StrByteSize(self.lower_operand(a)),
-            HExprKind::CharAt(s, i, unchecked) => {
-                Rvalue::CharAt(self.lower_operand(s), self.lower_operand(i), *unchecked)
-            }
-            HExprKind::ByteAt(s, i) => {
-                Rvalue::ByteAt(self.lower_operand(s), self.lower_operand(i), false)
-            }
+            HExprKind::CharAt(s, i, unchecked) => Rvalue::CharAt(
+                self.sequenced_operand(s, may_change_storage(i)),
+                self.lower_operand(i),
+                *unchecked,
+            ),
+            HExprKind::ByteAt(s, i) => Rvalue::ByteAt(
+                self.sequenced_operand(s, may_change_storage(i)),
+                self.lower_operand(i),
+                false,
+            ),
             HExprKind::ArrayNew {
                 elem_ty,
                 len,
@@ -350,8 +429,7 @@ impl Lowerer<'_> {
                 new_len: self.lower_operand(new_len),
             },
             HExprKind::ArrayGetUnchecked { array, index } => {
-                let base = self.operand_into_local(array);
-                let idx = self.lower_operand(index);
+                let (base, idx) = self.index_operands(array, index);
                 Rvalue::Use(Operand::Copy(Place::index_unchecked(base, idx)))
             }
             HExprKind::ForceFree(_) => {
@@ -401,14 +479,14 @@ impl Lowerer<'_> {
                 arms: arms.clone(),
             },
             HExprKind::ArrayLit { elem_ty, elems } => {
-                let lowered = elems.iter().map(|e| self.lower_operand(e)).collect();
+                let lowered = self.lower_arguments(elems);
                 Rvalue::ArrayLit {
                     elem_ty: *elem_ty,
                     elems: lowered,
                 }
             }
             HExprKind::Tuple { elems } => {
-                let lowered = elems.iter().map(|e| self.lower_operand(e)).collect();
+                let lowered = self.lower_arguments(elems);
                 Rvalue::Tuple {
                     ty: e.ty,
                     elems: lowered,
@@ -421,10 +499,25 @@ impl Lowerer<'_> {
                 method,
                 args,
             } => {
-                let target = self.lower_operand(target);
-                let via = via.as_ref().map(|v| self.lower_operand(v));
-                let method = method.as_ref().map(|m| self.lower_operand(m));
-                let args = args.iter().map(|a| (self.lower_operand(a), a.ty)).collect();
+                let arguments_have_effects = args.iter().any(may_change_storage);
+                let method_has_effects = method.as_deref().is_some_and(may_change_storage);
+                let target = self.sequenced_operand(
+                    target,
+                    arguments_have_effects
+                        || method_has_effects
+                        || via.as_deref().is_some_and(may_change_storage),
+                );
+                let via = via.as_ref().map(|v| {
+                    self.sequenced_operand(v, arguments_have_effects || method_has_effects)
+                });
+                let method = method
+                    .as_ref()
+                    .map(|m| self.sequenced_operand(m, arguments_have_effects));
+                let args = self
+                    .lower_arguments(args)
+                    .into_iter()
+                    .zip(args.iter().map(|a| a.ty))
+                    .collect();
                 Rvalue::JsCall {
                     callee: self.lower_callee(callee),
                     target,
@@ -482,6 +575,8 @@ impl Lowerer<'_> {
             if matches && let Some(binding) = binding {
                 let value = self.lower_rvalue(value);
                 self.b.assign(binding, value);
+            } else {
+                self.lower_operand(value);
             }
             return Rvalue::Use(Operand::Const(Const::Bool(matches)));
         }
@@ -510,10 +605,21 @@ impl Lowerer<'_> {
     }
 
     pub(super) fn operand_into_local(&mut self, e: &HExpr) -> Local {
-        match self.lower_operand(e) {
+        let operand = self.lower_operand(e);
+        self.materialize_local(operand, e.ty)
+    }
+
+    fn index_operands(&mut self, array: &HExpr, index: &HExpr) -> (Local, Operand) {
+        let base = self.sequenced_operand(array, may_change_storage(index));
+        let base = self.materialize_local(base, array.ty);
+        (base, self.lower_operand(index))
+    }
+
+    fn materialize_local(&mut self, operand: Operand, ty: TypeId) -> Local {
+        match operand {
             Operand::Copy(Place::Local(l)) => l,
             other => {
-                let t = self.b.new_temp(e.ty);
+                let t = self.b.new_temp(ty);
                 self.b.assign(Place::Local(t), Rvalue::Use(other));
                 t
             }
@@ -638,8 +744,7 @@ impl Lowerer<'_> {
                 }
             }
             HPlace::Index { array, index } => {
-                let base = self.operand_into_local(array);
-                let idx = self.lower_operand(index);
+                let (base, idx) = self.index_operands(array, index);
                 Place::index(base, idx)
             }
         }
@@ -683,17 +788,9 @@ impl Lowerer<'_> {
             };
         }
         let parts = match (&a.kind, &b.kind) {
-            (HExprKind::Concat(x, y), _) => vec![
-                self.lower_operand(x),
-                self.lower_operand(y),
-                self.lower_operand(b),
-            ],
-            (_, HExprKind::Concat(x, y)) => vec![
-                self.lower_operand(a),
-                self.lower_operand(x),
-                self.lower_operand(y),
-            ],
-            _ => vec![self.lower_operand(a), self.lower_operand(b)],
+            (HExprKind::Concat(x, y), _) => self.lower_arguments([x.as_ref(), y.as_ref(), b]),
+            (_, HExprKind::Concat(x, y)) => self.lower_arguments([a, x.as_ref(), y.as_ref()]),
+            _ => self.lower_arguments([a, b]),
         };
         Rvalue::Concat(parts)
     }

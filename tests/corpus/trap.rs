@@ -129,6 +129,11 @@ pub(super) const CASES: &[Case] = &[
         "before\npanic: index out of bounds",
         true,
     ),
+    Case::trap(
+        "panic_discarded_index_oob",
+        "before\npanic: index out of bounds",
+        true,
+    ),
     Case::trap("panic_invalid_cast", "before\npanic: invalid cast", true),
     Case::trap(
         "span_range_trap",

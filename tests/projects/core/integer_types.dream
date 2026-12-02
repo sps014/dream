@@ -174,3 +174,21 @@ async fun pointer_integers(): void {
     Assert.eq(unsigned.compare((usize)9), 1);
     Assert.is_true(maximum.to_string().length >= 10);
 }
+
+@test
+fun wrapping_byte_loop_rechecks_its_condition(): void {
+    let i: byte = 200b;
+    let count = 0;
+    while i < 240b {
+        count++;
+        i = i + 130b;
+    }
+    Assert.eq(count, 20);
+    Assert.eq(i, 240b);
+}
+
+@test
+fun high_unsigned_literals_compare_in_both_positions(): void {
+    Assert.is_true(18446744073709551615uL > 0uL);
+    Assert.is_true(0uL < 9223372036854775808uL);
+}

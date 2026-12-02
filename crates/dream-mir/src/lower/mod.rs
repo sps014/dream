@@ -564,72 +564,48 @@ impl Lowerer<'_> {
                 // `local.set` with nothing on the stack. A call whose discarded result is owned (see
                 // `discarded_result_is_owned`), however, must be materialized into a temp so RC
                 // insertion releases it at scope exit — otherwise the result (and anything it owns) leaks.
-                HExprKind::Call { callee, args } if !self.discarded_result_is_owned(e.ty) => {
-                    let lowered: Vec<Operand> =
-                        args.iter().map(|a| self.lower_operand(a)).collect();
-                    self.b.push(Statement::Call {
-                        callee: self.lower_callee(callee),
-                        args: lowered,
-                    });
-                }
-                HExprKind::JsCall {
-                    callee,
-                    target,
-                    via,
-                    method,
-                    args,
-                } if !self.discarded_result_is_owned(e.ty) => {
-                    let target = self.lower_operand(target);
-                    let via = via.as_ref().map(|v| self.lower_operand(v));
-                    let method = method.as_ref().map(|m| self.lower_operand(m));
-                    let args = args.iter().map(|a| (self.lower_operand(a), a.ty)).collect();
-                    self.b.push(Statement::JsCall {
-                        callee: self.lower_callee(callee),
-                        target,
-                        via,
-                        method,
-                        args,
-                    });
-                }
-                HExprKind::MethodCall {
-                    receiver,
-                    callee,
-                    args,
-                } if !self.discarded_result_is_owned(e.ty) => {
-                    let mut lowered = vec![self.lower_operand(receiver)];
-                    lowered.extend(args.iter().map(|a| self.lower_operand(a)));
-                    self.b.push(Statement::Call {
-                        callee: self.lower_callee(callee),
-                        args: lowered,
-                    });
-                }
-                HExprKind::InterfaceCall {
-                    receiver,
-                    iface_id,
-                    method_slot,
-                    sig,
-                    args,
-                } if !self.discarded_result_is_owned(e.ty) => {
-                    let recv = self.lower_operand(receiver);
-                    let lowered = args.iter().map(|a| self.lower_operand(a)).collect();
-                    self.b.push(Statement::InterfaceCall {
-                        receiver: recv,
-                        iface_id: *iface_id,
-                        method_slot: *method_slot,
-                        sig: *sig,
-                        args: lowered,
-                    });
-                }
-                HExprKind::IndirectCall { target, sig, args }
+                HExprKind::Call { .. }
+                | HExprKind::MethodCall { .. }
+                | HExprKind::IndirectCall { .. }
+                | HExprKind::InterfaceCall { .. }
+                | HExprKind::JsCall { .. }
                     if !self.discarded_result_is_owned(e.ty) =>
                 {
-                    let t = self.lower_operand(target);
-                    let lowered = args.iter().map(|a| self.lower_operand(a)).collect();
-                    self.b.push(Statement::IndirectCall {
-                        target: t,
-                        sig: *sig,
-                        args: lowered,
-                    });
+                    let call = match self.lower_rvalue(e) {
+                        Rvalue::Call { callee, args } => Statement::Call { callee, args },
+                        Rvalue::IndirectCall { target, sig, args } => {
+                            Statement::IndirectCall { target, sig, args }
+                        }
+                        Rvalue::InterfaceCall {
+                            receiver,
+                            iface_id,
+                            method_slot,
+                            sig,
+                            args,
+                            ..
+                        } => Statement::InterfaceCall {
+                            receiver,
+                            iface_id,
+                            method_slot,
+                            sig,
+                            args,
+                        },
+                        Rvalue::JsCall {
+                            callee,
+                            target,
+                            via,
+                            method,
+                            args,
+                        } => Statement::JsCall {
+                            callee,
+                            target,
+                            via,
+                            method,
+                            args,
+                        },
+                        _ => unreachable!("call expression must lower to a call"),
+                    };
+                    self.b.push(call);
                 }
                 // `Buffer.free<T>(arr)` (`@unsafe`) lowers to a dedicated void statement (no result
                 // to materialize, unlike the `Rvalue::ArrayRealloc` expression form).

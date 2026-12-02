@@ -41,11 +41,7 @@ impl<'a> Analyzer<'a> {
         }
         self.check_is_possible(&operand_type, &target, operand.position(), diagnostics);
         let matches = operand_id == self.type_ctx.lower(&target);
-        if binding.is_some() {
-            self.hir_set_is_type(value, &target, binding, Some(matches));
-        } else {
-            self.hir_set_bool(matches);
-        }
+        self.hir_set_is_type(value, &target, binding, Some(matches));
         Ok(Some(matches))
     }
 }

@@ -41,15 +41,15 @@ impl MirPass for LoopUnroll {
     fn transform(
         &self,
         func: &mut MirFunction,
-        _interner: &TypeInterner,
-        _layouts: &dream_hir::LayoutTable,
+        interner: &TypeInterner,
+        layouts: &dream_hir::LayoutTable,
         analyses: &mut crate::passes::FunctionAnalyses,
     ) -> bool {
         // Unroll one loop per call; the pass-manager fixpoint reruns for the rest with fresh CFG
         // analysis. Bounded so it can never spin.
         let mut changed = false;
         for _ in 0..func.blocks.len() + 1 {
-            if unroll_one(func, analyses) {
+            if unroll_one(func, interner, layouts.target.ptr_size, analyses) {
                 analyses.invalidate();
                 changed = true;
             } else {
@@ -69,8 +69,13 @@ struct Counted {
     trips: i64,
 }
 
-fn unroll_one(func: &mut MirFunction, analyses: &mut crate::passes::FunctionAnalyses) -> bool {
-    let Some(c) = find_counted_loop(func, analyses) else {
+fn unroll_one(
+    func: &mut MirFunction,
+    interner: &TypeInterner,
+    ptr_size: u32,
+    analyses: &mut crate::passes::FunctionAnalyses,
+) -> bool {
+    let Some(c) = find_counted_loop(func, interner, ptr_size, analyses) else {
         return false;
     };
 
@@ -110,6 +115,8 @@ fn unroll_one(func: &mut MirFunction, analyses: &mut crate::passes::FunctionAnal
 /// Matches the narrow counted-loop shape and computes the trip count, or `None`.
 fn find_counted_loop(
     func: &MirFunction,
+    interner: &TypeInterner,
+    ptr_size: u32,
     analyses: &mut crate::passes::FunctionAnalyses,
 ) -> Option<Counted> {
     let loops = analyses.natural_loops(func);
@@ -177,6 +184,13 @@ fn find_counted_loop(
 
         let trips = trip_count(start, bound, step, cmpop);
         if !(0..=MAX_TRIPS).contains(&trips) {
+            continue;
+        }
+        let Some(ty) = crate::int_ty::IntTy::of(interner, func.local_ty(iv), ptr_size) else {
+            continue;
+        };
+        // A wrapped latch value can satisfy the header again.
+        if !ty.fits(i128::from(start) + i128::from(trips) * i128::from(step)) {
             continue;
         }
         let body_stmts: usize = chain.iter().map(|b| func.block(*b).stmts.len()).sum();

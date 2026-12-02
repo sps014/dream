@@ -46,7 +46,7 @@ impl<'a> Analyzer<'a> {
             opr.kind,
             TokenKind::AmpersandAmpersandToken | TokenKind::PipePipeToken
         );
-        let left_value = self.hir_short_circuit_operand(short_circuit, |analyzer| {
+        let left_value = self.hir_sequence_operand(short_circuit, |analyzer| {
             analyzer.analyze_value_expression(left, parent_function, symbol_table, diagnostics)
         })?;
         let left_hir = self.hir_take();
@@ -84,7 +84,7 @@ impl<'a> Analyzer<'a> {
         {
             self.current_expected_type = Some(left_value.clone());
         }
-        let right_value = self.hir_short_circuit_operand(short_circuit, |analyzer| {
+        let right_value = self.hir_sequence_operand(short_circuit, |analyzer| {
             analyzer.analyze_value_expression(right, parent_function, symbol_table, diagnostics)
         });
         self.hir.is_binding_aliases.truncate(alias_mark);

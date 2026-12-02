@@ -81,7 +81,7 @@ impl<'a> Analyzer<'a> {
                     Some(true) => {
                         let branch_scope = self.branch_scope(ctx.symbol_table);
                         self.hir_open_block();
-                        if let (Some(_), Some(test)) = (binding, test) {
+                        if let Some(test) = test {
                             self.hir_push_stmt(HStmt::Expr(test));
                         }
                         self.declare_is_bindings(&bindings, &branch_scope, diagnostics);
@@ -98,6 +98,9 @@ impl<'a> Analyzer<'a> {
                         break;
                     }
                     Some(false) => {
+                        if let Some(test) = test {
+                            arms.push((test, Vec::new()));
+                        }
                         if check_type_test_dead {
                             self.check_dead_branch(
                                 None,

@@ -673,7 +673,7 @@ fn main() -> ExitCode {
     );
 
     let out_path = match &cli.output {
-        Some(path) if output_kind.is_library() => Path::new(path)
+        Some(path) if native || output_kind.is_library() => Path::new(path)
             .with_extension("ll")
             .to_string_lossy()
             .into_owned(),

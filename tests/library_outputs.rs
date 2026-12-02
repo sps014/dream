@@ -365,3 +365,15 @@ fn optional_service_binding_works_in_static_and_shared_libraries() {
         command(run_consumer(&exe));
     }
 }
+
+#[test]
+fn explicit_executable_path_survives_intermediate_cleanup() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("main.dream");
+    let binary = root.path().join("requested.bin");
+    fs::write(&source, "fun main(): int { return 0; }").unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_dream"));
+    cmd.arg("run").arg(&source).arg("-o").arg(&binary);
+    command(cmd);
+    assert!(binary.is_file());
+}

@@ -81,3 +81,15 @@ fun every_conversion_path_shares_the_formatter(): void {
     Assert.eq(Reading(0.3d).to_string(), "Reading { value: 0.3 }");
     Assert.eq("x=" + 0.5d.to_string(), "x=0.5");
 }
+
+@noinline
+fun reciprocal_of_selected_zero(negative: bool): double {
+    let zero = negative ? -0.0d : 0.0d;
+    return 1.0d / zero;
+}
+
+@test
+fun constant_propagation_preserves_zero_sign(): void {
+    Assert.eq(reciprocal_of_selected_zero(true).to_string(), "-inf");
+    Assert.eq(reciprocal_of_selected_zero(false).to_string(), "inf");
+}

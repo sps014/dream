@@ -260,11 +260,11 @@ impl Walker<'_, '_> {
                 binding,
                 static_result,
             } => {
-                if *static_result != Some(false) {
-                    let atoms = self.eval(value);
-                    if let Some(local) = binding {
-                        self.bind(local.0, *target, atoms);
-                    }
+                let atoms = self.eval(value);
+                if *static_result != Some(false)
+                    && let Some(local) = binding
+                {
+                    self.bind(local.0, *target, atoms);
                 }
                 Atoms::new()
             }

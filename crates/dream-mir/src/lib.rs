@@ -522,6 +522,17 @@ pub enum Const {
     Null,
 }
 
+impl Const {
+    /// Optimizer facts must distinguish signed zero and compare NaN payloads reflexively.
+    pub(crate) fn identical(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Float(x), Self::Float(y)) => x.to_bits() == y.to_bits(),
+            (Self::F32(x), Self::F32(y)) => x.to_bits() == y.to_bits(),
+            _ => self == other,
+        }
+    }
+}
+
 /// The right-hand side of an assignment: any computation producing a single value.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Rvalue {

@@ -116,15 +116,7 @@ fn meet(preds: &[crate::BlockId], exit: &[Facts]) -> Facts {
 /// local. (`Operand` deliberately has no `PartialEq`, so we compare the cases we rely on.)
 pub(super) fn operand_eq(a: &Operand, b: &Operand) -> bool {
     match (a, b) {
-        // Facts describe exact constants, including NaN payloads and signed zero.
-        // Floating-point value equality is not reflexive and cannot close a fixpoint.
-        (Operand::Const(crate::Const::Float(x)), Operand::Const(crate::Const::Float(y))) => {
-            x.to_bits() == y.to_bits()
-        }
-        (Operand::Const(crate::Const::F32(x)), Operand::Const(crate::Const::F32(y))) => {
-            x.to_bits() == y.to_bits()
-        }
-        (Operand::Const(x), Operand::Const(y)) => x == y,
+        (Operand::Const(x), Operand::Const(y)) => x.identical(y),
         (Operand::Copy(Place::Local(x)), Operand::Copy(Place::Local(y))) => x == y,
         _ => false,
     }

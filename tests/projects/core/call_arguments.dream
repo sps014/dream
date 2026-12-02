@@ -339,3 +339,55 @@ fun call_arguments_box_values_for_object_parameters(): void {
     let dynamic: cb0_ObjectInspector = direct;
     Assert.eq(dynamic.inspect(42), "int");
 }
+
+let order_global: int = 0;
+
+@noinline
+fun change_order_global(): int {
+    order_global = 9;
+    return 2;
+}
+
+@test
+fun operands_capture_values_before_later_effects(): void {
+    order_global = 1;
+    Assert.eq(order_global + change_order_global(), 3);
+    order_global = 1;
+    Assert.eq(cb0_add(order_global, change_order_global()), 3);
+    let x = 3;
+    Assert.eq(x + x++, 6);
+    Assert.eq(x, 4);
+}
+
+@test
+fun static_type_tests_evaluate_their_operand(): void {
+    order_global = 1;
+    let matches = change_order_global() is int;
+    Assert.is_true(matches);
+    Assert.eq(order_global, 9);
+    order_global = 1;
+    if change_order_global() is int {
+        Assert.eq(order_global, 9);
+    }
+}
+
+struct OrderAccumulator {
+    public value: int;
+
+    public constructor(value: int) {
+        this.value = value;
+    }
+
+    public fun add(delta: int): void {
+        this.value = this.value + delta;
+    }
+}
+
+@test
+fun value_method_updates_receiver_after_evaluating_argument(): void {
+    let accumulator = OrderAccumulator(3);
+    order_global = 1;
+    accumulator.add(change_order_global());
+    Assert.eq(order_global, 9);
+    Assert.eq(accumulator.value, 5);
+}

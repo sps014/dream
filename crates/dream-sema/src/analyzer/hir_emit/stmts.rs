@@ -340,13 +340,13 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    /// Keep operand preparation and writebacks inside their short-circuit path.
-    pub(in crate::analyzer) fn hir_short_circuit_operand<T>(
+    /// Keep preparation and writebacks at the point where an operand is evaluated.
+    pub(in crate::analyzer) fn hir_sequence_operand<T>(
         &mut self,
-        short_circuit: bool,
+        capture: bool,
         analyze: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        if !short_circuit || !self.active() {
+        if !capture || !self.active() {
             return analyze(self);
         }
         let pending = std::mem::take(&mut self.hir.ref_writebacks);

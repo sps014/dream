@@ -89,6 +89,15 @@ fn remove_dead_assignments(func: &mut MirFunction) -> bool {
 /// not proven in range, and a division whose divisor is not a known non-zero constant, since all
 /// of them can panic.
 pub(crate) fn is_pure(rvalue: &Rvalue) -> bool {
+    if matches!(
+        rvalue,
+        Rvalue::Use(Operand::Copy(Place::Index {
+            unchecked: false,
+            ..
+        }))
+    ) {
+        return false;
+    }
     if let Rvalue::Binary(crate::BinOp::Div | crate::BinOp::Rem, _, divisor) = rvalue {
         return matches!(
             divisor,

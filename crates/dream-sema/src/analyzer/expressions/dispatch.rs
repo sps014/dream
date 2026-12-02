@@ -114,14 +114,16 @@ impl<'a> Analyzer<'a> {
                 is_inc,
                 target,
                 op,
-            } => self.analyze_inc_dec(
-                (*prefix, *is_inc),
-                target,
-                op,
-                parent_function,
-                symbol_table,
-                diagnostics,
-            ),
+            } => self.hir_sequence_operand(true, |analyzer| {
+                analyzer.analyze_inc_dec(
+                    (*prefix, *is_inc),
+                    target,
+                    op,
+                    parent_function,
+                    symbol_table,
+                    diagnostics,
+                )
+            }),
             ExpressionNode::Binary(left, opr, right) => Ok(self.analyze_binary_expression(
                 left,
                 opr,

@@ -1,0 +1,12 @@
+import system;
+
+@noinline
+fun discard(values: int[], index: int): void {
+    let _ = values[index];
+}
+
+fun main(): void {
+    System.println("before");
+    discard([1], 2);
+    System.println("after");
+}

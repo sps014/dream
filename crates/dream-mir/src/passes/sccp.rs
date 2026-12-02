@@ -22,11 +22,21 @@ use std::collections::BTreeMap;
 pub struct Sccp;
 
 /// The constant lattice for a local: unknown-yet, a proven constant, or over-defined.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 enum Lat {
     Top,
     Const(Const),
     Bottom,
+}
+
+impl PartialEq for Lat {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Const(x), Self::Const(y)) => x.identical(y),
+            (Self::Top, Self::Top) | (Self::Bottom, Self::Bottom) => true,
+            _ => false,
+        }
+    }
 }
 
 impl MirPass for Sccp {
@@ -145,10 +155,11 @@ fn solve(
         }
 
         if !changed {
-            break;
+            return (reachable, lat);
         }
     }
-    (reachable, lat)
+    // Only a fixed point proves constants and dead edges.
+    (vec![true; n], BTreeMap::new())
 }
 
 /// The lattice value of an operand under the current assignment.
@@ -194,7 +205,7 @@ fn eval_rvalue(rv: &Rvalue, lat: &BTreeMap<crate::Local, Lat>, dest: Option<IntT
 fn meet(a: Lat, b: Lat) -> Lat {
     match (a, b) {
         (Lat::Top, x) | (x, Lat::Top) => x,
-        (Lat::Const(x), Lat::Const(y)) if x == y => Lat::Const(x),
+        (Lat::Const(x), Lat::Const(y)) if x.identical(&y) => Lat::Const(x),
         _ => Lat::Bottom,
     }
 }

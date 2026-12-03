@@ -21,8 +21,25 @@ impl<'a> Analyzer<'a> {
         symbol_table: &Rc<RefCell<SymbolTable>>,
         diagnostics: &mut DiagnosticBag,
     ) -> Result<Type, SemanticError> {
+        let has_ref_argument = match expression {
+            ExpressionNode::FunctionCall(_, _, args)
+            | ExpressionNode::Call(_, _, args)
+            | ExpressionNode::MethodCall(_, _, _, args) => args.iter().any(|arg| {
+                matches!(arg, ExpressionNode::RefArgument(..))
+                    || matches!(arg, ExpressionNode::NamedArg(_, value)
+                        if matches!(value, ExpressionNode::RefArgument(..)))
+            }),
+            _ => false,
+        };
         let result = dream_syntax::stack::grow(|| {
-            self.analyze_expression_inner(expression, parent_function, symbol_table, diagnostics)
+            self.hir_sequence_operand(has_ref_argument, |analyzer| {
+                analyzer.analyze_expression_inner(
+                    expression,
+                    parent_function,
+                    symbol_table,
+                    diagnostics,
+                )
+            })
         });
         self.record_generator_type(
             expression,
@@ -211,11 +228,23 @@ impl<'a> Analyzer<'a> {
                         condition.position(),
                     );
                 }
-                let then_type =
-                    self.analyze_expression(then_expr, parent_function, symbol_table, diagnostics)?;
+                let then_type = self.hir_sequence_operand(true, |analyzer| {
+                    analyzer.analyze_expression(
+                        then_expr,
+                        parent_function,
+                        symbol_table,
+                        diagnostics,
+                    )
+                })?;
                 let then_hir = self.hir_take();
-                let else_type =
-                    self.analyze_expression(else_expr, parent_function, symbol_table, diagnostics)?;
+                let else_type = self.hir_sequence_operand(true, |analyzer| {
+                    analyzer.analyze_expression(
+                        else_expr,
+                        parent_function,
+                        symbol_table,
+                        diagnostics,
+                    )
+                })?;
                 let else_hir = self.hir_take();
                 // Both branches must agree; reuse the standard compatibility check.
                 self.compare_data_type(

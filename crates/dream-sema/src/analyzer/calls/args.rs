@@ -420,15 +420,22 @@ impl<'a> Analyzer<'a> {
                     return None;
                 };
                 let obj_hir = obj_hir?;
+                let save_base = self.type_ctx.interner.is_reference(obj_hir.ty);
+                let obj_hir = if save_base {
+                    self.hir_capture_ref_operand(obj_hir)
+                } else {
+                    obj_hir
+                };
                 self.hir_set_field(Some(obj_hir.clone()), field_idx, &field_ty);
                 let value = self.hir_take()?;
                 self.hir_box_ref_place(
                     HPlace::Field {
-                        obj: Box::new(obj_hir),
+                        obj: Box::new(obj_hir.clone()),
                         field: field_idx,
                     },
                     &field_ty,
                     value,
+                    save_base.then_some(&obj_hir),
                 )
             }
             ExpressionNode::IndexAccess(array, index) => {
@@ -437,7 +444,14 @@ impl<'a> Analyzer<'a> {
                     .ok()?;
                 let array_hir = self.hir_take();
                 let index_ty = self
-                    .analyze_expression(index, parent_function, symbol_table, diagnostics)
+                    .hir_sequence_operand(true, |analyzer| {
+                        analyzer.analyze_expression(
+                            index,
+                            parent_function,
+                            symbol_table,
+                            diagnostics,
+                        )
+                    })
                     .ok()?;
                 let index_hir = self.hir_take();
                 if !self.check_array_index(&index_ty, index.position(), diagnostics)
@@ -468,16 +482,18 @@ impl<'a> Analyzer<'a> {
                         return None;
                     }
                 };
-                let (array_hir, index_hir) = (array_hir?, index_hir?);
+                let array_hir = self.hir_capture_ref_operand(array_hir?);
+                let index_hir = self.hir_capture_ref_operand(index_hir?);
                 self.hir_set_index(Some(array_hir.clone()), Some(index_hir.clone()), &elem_ty);
                 let value = self.hir_take()?;
                 self.hir_box_ref_place(
                     HPlace::Index {
-                        array: Box::new(array_hir),
+                        array: Box::new(array_hir.clone()),
                         index: Box::new(index_hir),
                     },
                     &elem_ty,
                     value,
+                    Some(&array_hir),
                 )
             }
             ExpressionNode::Parenthesized(_, inner) => {

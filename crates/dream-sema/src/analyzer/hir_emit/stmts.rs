@@ -352,12 +352,18 @@ impl<'a> Analyzer<'a> {
         let pending = std::mem::take(&mut self.hir.ref_writebacks);
         self.hir_open_block();
         let result = analyze(self);
+        let emitted_void = self.hir.last.is_none() && self.take_void_emitted();
         let before = self.hir_close_block();
         self.hir_open_block();
         self.hir_flush_ref_writebacks();
         let after = self.hir_close_block();
         self.hir.ref_writebacks = pending;
-        if !before.is_empty() || !after.is_empty() {
+        if emitted_void {
+            for stmt in before.into_iter().chain(after) {
+                self.push_stmt(stmt);
+            }
+            self.mark_void_emitted();
+        } else if !before.is_empty() || !after.is_empty() {
             self.hir.last = self.hir.last.take().map(|value| {
                 HExpr::new(
                     value.ty,
@@ -379,17 +385,23 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let writebacks = std::mem::take(&mut self.hir.ref_writebacks);
-        for (place, box_local, box_ty, elem_ty) in writebacks {
-            let box_expr = HExpr::new(box_ty, HExprKind::Var(Binding::Local(box_local)));
-            let value = HExpr::new(
-                elem_ty,
-                HExprKind::Field {
-                    obj: Box::new(box_expr),
-                    field: 0,
-                },
-            );
-            self.push_stmt(HStmt::Assign { place, value });
+        for stmt in writebacks {
+            self.push_stmt(stmt);
         }
+    }
+
+    /// Keep the same reference or index for copy-in and copy-out, even across callee side effects.
+    pub(in crate::analyzer) fn hir_capture_ref_operand(&mut self, value: HExpr) -> HExpr {
+        let ty = value.ty;
+        let local = LocalId(self.hir.next_local);
+        self.hir.next_local += 1;
+        self.hir.local_decls.push(HLocal {
+            id: local,
+            name: format!("__ref_operand_{}", local.0),
+            ty,
+        });
+        self.push_stmt(HStmt::Let { local, ty, value });
+        HExpr::new(ty, HExprKind::Var(Binding::Local(local)))
     }
 
     /// Copy-in: wrap `value` in a temporary `RefBox`, schedule copy-out to `place`, and return
@@ -399,6 +411,7 @@ impl<'a> Analyzer<'a> {
         place: HPlace,
         elem_ty: &Type,
         value: HExpr,
+        saved_base: Option<&HExpr>,
     ) -> Option<(Type, Option<HExpr>)> {
         if !self.active() {
             self.hir_none();
@@ -420,13 +433,25 @@ impl<'a> Analyzer<'a> {
             ty: box_ty,
             value: box_expr,
         });
-        self.hir
-            .ref_writebacks
-            .push((place, local, box_ty, elem_tid));
-        Some((
-            elem_ty.clone(),
-            Some(HExpr::new(box_ty, HExprKind::Var(Binding::Local(local)))),
-        ))
+        let box_read = HExpr::new(box_ty, HExprKind::Var(Binding::Local(local)));
+        let value = HExpr::new(
+            elem_tid,
+            HExprKind::Field {
+                obj: Box::new(box_read.clone()),
+                field: 0,
+            },
+        );
+        self.hir.ref_writebacks.push(HStmt::Assign { place, value });
+        // The saved base owns a reference to the destination until the writeback completes.
+        if let Some(base) = saved_base
+            && let HExprKind::Var(Binding::Local(local)) = base.kind
+        {
+            self.hir.ref_writebacks.push(HStmt::Assign {
+                place: HPlace::Local(local),
+                value: HExpr::new(base.ty, HExprKind::Zero),
+            });
+        }
+        Some((elem_ty.clone(), Some(box_read)))
     }
 
     /// Appends a `while (cond) { body }`. Fails the function if the condition was not representable.

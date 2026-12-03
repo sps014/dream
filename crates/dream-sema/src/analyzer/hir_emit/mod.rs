@@ -74,7 +74,7 @@ pub(super) struct HirEmit {
     /// Copy-out sites for `ref obj.field` / `ref arr[i]` arguments: after the call statement is
     /// emitted, each entry writes `box.value` back into the original place (copy-in happened when
     /// the temporary `RefBox` was built). Cleared by [`Analyzer::hir_flush_ref_writebacks`].
-    ref_writebacks: Vec<(HPlace, LocalId, TypeId, TypeId)>,
+    ref_writebacks: Vec<HStmt>,
     /// A `void` call that had to be emitted as statements (it has no value to leave in `last`),
     /// keyed by the (block depth, block length) right after it. Its expression statement or
     /// `return` accepts `last == None` only while nothing else was pushed since.

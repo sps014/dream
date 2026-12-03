@@ -564,6 +564,15 @@ impl Lowerer<'_> {
                 self.b.switch_to(resume);
             }
             HStmt::Expr(e) | HStmt::Await { future: e, .. } => match &e.kind {
+                HExprKind::Sequence {
+                    before,
+                    value,
+                    after,
+                } if value.ty == self.interner.void() => {
+                    self.lower_block(before);
+                    self.lower_stmt(&HStmt::Expr((**value).clone()));
+                    self.lower_block(after);
+                }
                 // A bare call keeps its `Call` statement form (return value discarded). This matters
                 // for void calls: materializing them into a temp (the fallback below) would emit a
                 // `local.set` with nothing on the stack. A call whose discarded result is owned (see

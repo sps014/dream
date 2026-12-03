@@ -254,3 +254,31 @@ fun nested_and_tuple_patterns_are_exhaustive(): void {
     Assert.eq(low.to_string(), "-2147483648");
     Assert.eq(lowest.to_string(), "-9223372036854775808");
 }
+
+let ternary_switch_trace: int = 0;
+
+@noinline
+fun mark_ternary_switch_arm(value: int): int {
+    ternary_switch_trace = ternary_switch_trace * 10 + value;
+    return value;
+}
+
+fun choose_switch_arm(first: bool): int {
+    return first ? switch (1) {
+        1 => mark_ternary_switch_arm(1),
+        _ => 0,
+    }
+    : switch (2) {
+        2 => mark_ternary_switch_arm(2),
+        _ => 0,
+    };
+}
+
+@test
+fun ternary_only_executes_the_selected_switch_expression(): void {
+    ternary_switch_trace = 0;
+    Assert.eq(choose_switch_arm(true), 1);
+    Assert.eq(ternary_switch_trace, 1);
+    Assert.eq(choose_switch_arm(false), 2);
+    Assert.eq(ternary_switch_trace, 12);
+}

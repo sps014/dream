@@ -174,3 +174,72 @@ fun ref_value_inline_passthrough(): void {
     Assert.eq(p.x, 1.5);
     Assert.eq(p.y, 2.5);
 }
+
+@noinline
+fun set_ref_and_return(ref value: int): int {
+    value = 9;
+    return 2;
+}
+
+@test
+fun ref_writeback_precedes_the_next_operand(): void {
+    let counter = c1cf_Counter();
+    counter.value = 1;
+    Assert.eq(set_ref_and_return(ref counter.value) + counter.value, 11);
+
+    let values = [1];
+    Assert.eq(set_ref_and_return(value: ref values[0]) + values[0], 11);
+
+    let increment: fun(ref int): void = (ref value: int) => {
+        value++;
+    };
+    increment(ref counter.value);
+    Assert.eq(counter.value, 10);
+}
+
+let ref_target_array: int[] = [1];
+
+@noinline
+fun replace_ref_target(ref number: int): void {
+    ref_target_array = [2];
+    number = 9;
+}
+
+@test
+fun ref_writeback_uses_the_original_array_and_index(): void {
+    ref_target_array = [1, 2];
+    let original = ref_target_array;
+    let index = 0;
+    replace_ref_target(ref ref_target_array[index++]);
+    Assert.eq(index, 1);
+    Assert.eq(original[0], 9);
+    Assert.eq(original[1], 2);
+    Assert.eq(ref_target_array[0], 2);
+}
+
+let ref_disposed_value: int = 0;
+
+class RefTargetCounter {
+    public value: int;
+
+    del() {
+        ref_disposed_value = this.value;
+    }
+}
+
+let ref_target_counter = RefTargetCounter();
+
+@noinline
+fun replace_ref_receiver(ref number: int): void {
+    ref_target_counter = RefTargetCounter();
+    ref_target_counter.value = 2;
+    number = 9;
+}
+
+@test
+fun ref_writeback_keeps_the_original_receiver_alive_until_assignment(): void {
+    ref_disposed_value = 0;
+    replace_ref_receiver(ref ref_target_counter.value);
+    Assert.eq(ref_disposed_value, 9);
+    Assert.eq(ref_target_counter.value, 2);
+}

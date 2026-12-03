@@ -4,7 +4,7 @@ use super::super::*;
 use crate::errors::SemanticError;
 use crate::symbol_table::SymbolTable;
 use dream_diagnostics::DiagnosticBag;
-use dream_hir::{HExpr, HPlace};
+use dream_hir::{HExpr, HExprKind, HPlace};
 use dream_syntax::nodes::{ExpressionNode, FunctionNode, Type};
 use dream_syntax::token::token_kind::TokenKind;
 use dream_text::text_span::TextSpan;
@@ -340,6 +340,34 @@ impl<'a> Analyzer<'a> {
         symbol_table: &Rc<RefCell<SymbolTable>>,
         diagnostics: &mut DiagnosticBag,
     ) -> Option<(Type, Option<HExpr>)> {
+        self.hir_open_block();
+        let arg = self.analyze_ref_place(inner, parent_function, symbol_table, diagnostics);
+        let before = self.hir_close_block();
+        arg.map(|(ty, arg)| {
+            (
+                ty,
+                arg.map(|value| {
+                    HExpr::new(
+                        value.ty,
+                        HExprKind::Sequence {
+                            before,
+                            value: Box::new(value),
+                            after: Vec::new(),
+                            by_ref: true,
+                        },
+                    )
+                }),
+            )
+        })
+    }
+
+    fn analyze_ref_place(
+        &mut self,
+        inner: &ExpressionNode<'a>,
+        parent_function: &FunctionNode<'a>,
+        symbol_table: &Rc<RefCell<SymbolTable>>,
+        diagnostics: &mut DiagnosticBag,
+    ) -> Option<(Type, Option<HExpr>)> {
         match inner {
             ExpressionNode::Identifier(tok) => {
                 let ty = match (**symbol_table).borrow().get_symbol(tok) {
@@ -497,7 +525,7 @@ impl<'a> Analyzer<'a> {
                 )
             }
             ExpressionNode::Parenthesized(_, inner) => {
-                self.analyze_ref_argument(inner, parent_function, symbol_table, diagnostics)
+                self.analyze_ref_place(inner, parent_function, symbol_table, diagnostics)
             }
             _ => {
                 diagnostics.report_error(

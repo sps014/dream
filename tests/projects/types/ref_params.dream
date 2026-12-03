@@ -243,3 +243,32 @@ fun ref_writeback_keeps_the_original_receiver_alive_until_assignment(): void {
     Assert.eq(ref_disposed_value, 9);
     Assert.eq(ref_target_counter.value, 2);
 }
+
+let ref_argument_trace: int = 0;
+
+@noinline
+fun mark_ref_argument(value: int): int {
+    ref_argument_trace = ref_argument_trace * 10 + value;
+    return value;
+}
+
+@noinline
+fun add_ref_argument(first: int, ref second: int): int {
+    second = first + second;
+    return second;
+}
+
+@test
+fun ref_setup_respects_argument_order_and_keeps_the_local_box(): void {
+    ref_argument_trace = 0;
+    let numbers = [5];
+    let result = add_ref_argument(mark_ref_argument(1), ref numbers[mark_ref_argument(2) - 2]);
+    Assert.eq(ref_argument_trace, 12);
+    Assert.eq(result, 6);
+    Assert.eq(numbers[0], 6);
+
+    let local = 4;
+    c1cb_swap(ref local, ref numbers[mark_ref_argument(2) - 2]);
+    Assert.eq(local, 6);
+    Assert.eq(numbers[0], 4);
+}

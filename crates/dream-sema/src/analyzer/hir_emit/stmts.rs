@@ -313,7 +313,6 @@ impl<'a> Analyzer<'a> {
                 };
                 self.push_stmt(HStmt::Return(Some(value)));
             }
-            None if self.take_void_emitted() => self.push_stmt(HStmt::Return(None)),
             None => self.hir.ok = false,
         }
     }
@@ -335,7 +334,6 @@ impl<'a> Analyzer<'a> {
                 self.push_stmt(HStmt::Expr(value));
                 self.hir_flush_ref_writebacks();
             }
-            None if self.take_void_emitted() => self.hir_flush_ref_writebacks(),
             None => self.hir.ok = false,
         }
     }
@@ -352,18 +350,12 @@ impl<'a> Analyzer<'a> {
         let pending = std::mem::take(&mut self.hir.ref_writebacks);
         self.hir_open_block();
         let result = analyze(self);
-        let emitted_void = self.hir.last.is_none() && self.take_void_emitted();
         let before = self.hir_close_block();
         self.hir_open_block();
         self.hir_flush_ref_writebacks();
         let after = self.hir_close_block();
         self.hir.ref_writebacks = pending;
-        if emitted_void {
-            for stmt in before.into_iter().chain(after) {
-                self.push_stmt(stmt);
-            }
-            self.mark_void_emitted();
-        } else if !before.is_empty() || !after.is_empty() {
+        if !before.is_empty() || !after.is_empty() {
             self.hir.last = self.hir.last.take().map(|value| {
                 HExpr::new(
                     value.ty,
@@ -371,6 +363,7 @@ impl<'a> Analyzer<'a> {
                         before,
                         value: Box::new(value),
                         after,
+                        by_ref: false,
                     },
                 )
             });

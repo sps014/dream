@@ -282,3 +282,47 @@ fun ternary_only_executes_the_selected_switch_expression(): void {
     Assert.eq(choose_switch_arm(false), 2);
     Assert.eq(ternary_switch_trace, 12);
 }
+
+@noinline
+fun add_switch_operands(first: int, second: int): int {
+    return first + second;
+}
+
+@test
+fun switch_expression_respects_operand_and_argument_order(): void {
+    ternary_switch_trace = 0;
+    let binary = mark_ternary_switch_arm(1) + switch (0) {
+        0 => mark_ternary_switch_arm(2),
+        _ => 0,
+    };
+    Assert.eq(binary, 3);
+    Assert.eq(ternary_switch_trace, 12);
+
+    ternary_switch_trace = 0;
+    let call = add_switch_operands(
+        mark_ternary_switch_arm(1),
+        switch (0) {
+            0 => mark_ternary_switch_arm(2),
+            _ => 0,
+        }
+    );
+    Assert.eq(call, 3);
+    Assert.eq(ternary_switch_trace, 12);
+}
+
+fun record_void_branch(value: int): void {
+    ternary_switch_trace = ternary_switch_trace * 10 + value;
+}
+
+@noinline
+fun choose_void_branch(first: bool): void {
+    first ? record_void_branch(1) : record_void_branch(2);
+}
+
+@test
+fun void_ternary_executes_only_the_selected_call(): void {
+    ternary_switch_trace = 0;
+    choose_void_branch(true);
+    choose_void_branch(false);
+    Assert.eq(ternary_switch_trace, 12);
+}

@@ -257,16 +257,16 @@ impl<'a> Analyzer<'a> {
                 Ok(then_type)
             }
             ExpressionNode::Switch(_, subject, arms) => {
-                // `analyze_pattern_switch` desugars the value-position switch and records its result temp read.
-                let t = self.analyze_pattern_switch(
-                    subject,
-                    arms,
-                    parent_function,
-                    symbol_table,
-                    true,
-                    diagnostics,
-                )?;
-                Ok(t)
+                self.hir_sequence_operand(true, |analyzer| {
+                    analyzer.analyze_pattern_switch(
+                        subject,
+                        arms,
+                        parent_function,
+                        symbol_table,
+                        true,
+                        diagnostics,
+                    )
+                })
             }
             ExpressionNode::MemberAccess(obj, member) => {
                 // `analyze_member_access` records the HIR itself (struct-field read / enum value).

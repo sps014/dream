@@ -283,3 +283,23 @@ fun generic_lambdas_capture_their_environment(): void {
     offset = 50;
     Assert.eq(one(1), 52);
 }
+
+@noinline
+fun nested_closure_call(first: int, second: int): int {
+    let outer = (value: int) => first + value;
+    let inner = () => second;
+    return outer(inner());
+}
+
+@test
+fun nested_closure_calls_use_the_selected_callees_capture(): void {
+    Assert.eq(nested_closure_call(10, 2), 12);
+
+    let callback = returned_offset(10);
+    let replace = () => {
+        callback = returned_offset(30);
+        return 2;
+    };
+    Assert.eq(callback(replace()), 12);
+    Assert.eq(callback(2), 32);
+}

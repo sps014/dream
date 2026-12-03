@@ -47,6 +47,12 @@ fn writes(expr: &HExpr, interner: &TypeInterner) -> Writes {
             array: lhs,
             index: rhs,
         } => writes(lhs, interner).max(writes(rhs, interner)),
+        K::Sequence {
+            before,
+            value,
+            after,
+            ..
+        } if before.is_empty() && after.is_empty() => writes(value, interner),
         // Ref parameters and mutable captures use cells. A callee can change a cell but
         // cannot rebind the caller's local that points to it.
         K::Call { args, .. } => writes_arguments(args, interner).max(Writes::Globals),
@@ -135,6 +141,15 @@ impl Lowerer<'_> {
             }
             HExprKind::Binary { op, .. } if op.is_logical() => self.lower_short_circuit(e),
             HExprKind::Ternary { .. } => self.lower_ternary(e),
+            HExprKind::Sequence {
+                before,
+                value,
+                after,
+                ..
+            } if after.is_empty() => {
+                self.lower_block(before);
+                self.lower_operand(value)
+            }
             // In a coroutine, `await` is a suspend point that splits the current block; elsewhere the
             // outer await is a no-op wrapper (the value is the inner future expression).
             HExprKind::Await(inner) => {
@@ -157,6 +172,19 @@ impl Lowerer<'_> {
     /// Capture its value before lowering a sibling that could change the storage.
     fn sequenced_operand(&mut self, expr: &HExpr, before_effect: Writes) -> Operand {
         let operand = self.lower_operand(expr);
+        let mut expr = expr;
+        while let HExprKind::Sequence {
+            value,
+            after,
+            by_ref: false,
+            ..
+        } = &expr.kind
+        {
+            if !after.is_empty() {
+                break;
+            }
+            expr = value;
+        }
         let value_type = self.interner.is_value_type(expr.ty);
         let aliases_value_place = value_type
             && before_effect >= Writes::Globals
@@ -283,9 +311,18 @@ impl Lowerer<'_> {
                     args: lowered,
                 }
             }
-            HExprKind::IndirectCall { target, sig, args } => {
+            HExprKind::IndirectCall {
+                target,
+                sig,
+                args,
+                env_slot,
+                env,
+            } => {
                 let t = self.sequenced_operand(target, writes_arguments(args, self.interner));
                 let lowered = self.lower_arguments(args);
+                let env = self.lower_rvalue(env);
+                // An argument can itself call a closure and overwrite the shared slot.
+                self.b.assign(Place::Global(crate::Global(env_slot.0)), env);
                 Rvalue::IndirectCall {
                     target: t,
                     sig: *sig,
@@ -393,9 +430,13 @@ impl Lowerer<'_> {
                 before,
                 value,
                 after,
+                ..
             } => {
                 self.lower_block(before);
                 let rv = self.lower_rvalue(value);
+                if after.is_empty() {
+                    return rv;
+                }
                 let result = self.b.new_temp(value.ty);
                 self.b.assign(Place::Local(result), rv);
                 self.lower_block(after);

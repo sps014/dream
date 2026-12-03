@@ -1406,6 +1406,24 @@ fn test_hir_emission_len_builtin() {
     );
 }
 
+fn returned_switch_arms(f: &dream_hir::HFunction) -> &[dream_hir::HArm] {
+    use dream_hir::{HExpr, HExprKind, HStmt};
+    let Some(HStmt::Return(Some(HExpr {
+        kind: HExprKind::Sequence { before, .. },
+        ..
+    }))) = f.body.last()
+    else {
+        panic!("expected a switch expression in the return value");
+    };
+    before
+        .iter()
+        .find_map(|stmt| match stmt {
+            HStmt::Switch { arms, .. } => Some(arms.as_slice()),
+            _ => None,
+        })
+        .expect("switch expression should emit HStmt::Switch")
+}
+
 #[test]
 fn test_hir_switch_or_pattern_expands_to_multi_const_arms() {
     // A char or-pattern expands into one `HPattern::Const` arm per alternative on the Switch path.
@@ -1423,11 +1441,7 @@ fn test_hir_switch_or_pattern_expands_to_multi_const_arms() {
             .iter()
             .find(|f| f.name == "is_vowel")
             .expect("is_vowel should be emitted");
-        let switch = f.body.iter().find_map(|s| match s {
-            dream_hir::HStmt::Switch { arms, .. } => Some(arms),
-            _ => None,
-        });
-        let arms = switch.expect("or-pattern switch should emit HStmt::Switch");
+        let arms = returned_switch_arms(f);
         assert_eq!(
             arms.len(),
             5,
@@ -1458,11 +1472,7 @@ fn test_hir_switch_range_pattern_expands_to_multi_const_arms() {
             .iter()
             .find(|f| f.name == "in_teens")
             .expect("in_teens should be emitted");
-        let switch = f.body.iter().find_map(|s| match s {
-            dream_hir::HStmt::Switch { arms, .. } => Some(arms),
-            _ => None,
-        });
-        let arms = switch.expect("range-pattern switch should emit HStmt::Switch");
+        let arms = returned_switch_arms(f);
         assert_eq!(
             arms.len(),
             3,

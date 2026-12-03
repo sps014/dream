@@ -564,10 +564,20 @@ impl Lowerer<'_> {
                 self.b.switch_to(resume);
             }
             HStmt::Expr(e) | HStmt::Await { future: e, .. } => match &e.kind {
+                HExprKind::Ternary {
+                    cond,
+                    then_expr,
+                    else_expr,
+                } if e.ty == self.interner.void() => self.lower_if(
+                    cond,
+                    &[HStmt::Expr((**then_expr).clone())],
+                    &[HStmt::Expr((**else_expr).clone())],
+                ),
                 HExprKind::Sequence {
                     before,
                     value,
                     after,
+                    ..
                 } if value.ty == self.interner.void() => {
                     self.lower_block(before);
                     self.lower_stmt(&HStmt::Expr((**value).clone()));

@@ -45,10 +45,16 @@ impl Walker<'_, '_> {
                 self.rebind_refs(callee.def, &callee.instance, all());
                 out
             }
-            K::IndirectCall { target, sig, args } => {
+            K::IndirectCall {
+                target,
+                sig,
+                args,
+                env,
+                ..
+            } => {
                 self.eval(target);
-                let mut atoms = self.eval_all(args.iter());
-                atoms.push(self.closure_env.clone());
+                let atoms = self.eval_all(args.iter().chain(std::iter::once(&**env)));
+                self.closure_env = atoms.last().cloned().unwrap_or_default();
                 let targets = Some(self.prog.indirect_targets(*sig).to_vec());
                 let object = self.prog.graph.interner().object();
                 let types = args.iter().map(|a| a.ty).chain(std::iter::once(object));
@@ -248,6 +254,7 @@ impl Walker<'_, '_> {
                 before,
                 value,
                 after,
+                ..
             } => {
                 self.block(before);
                 let result = self.eval(value);
@@ -361,6 +368,14 @@ impl Walker<'_, '_> {
             return;
         }
         for (i, arg) in args.enumerate() {
+            let arg = match &arg.kind {
+                HExprKind::Sequence {
+                    value,
+                    by_ref: true,
+                    ..
+                } => value,
+                _ => arg,
+            };
             let is_ref = modes
                 .as_ref()
                 .is_none_or(|modes| modes.get(i) == Some(&ParamMode::Ref));

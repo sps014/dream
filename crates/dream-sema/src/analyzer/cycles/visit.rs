@@ -101,6 +101,7 @@ pub(super) fn expr(e: &HExpr, f: &mut impl FnMut(&HExpr)) {
             before,
             value,
             after,
+            ..
         } = &e.kind
         {
             stmts(before, f);
@@ -185,9 +186,12 @@ pub(super) fn children(e: &HExpr) -> Children<'_> {
             out.push(receiver);
             out.extend(args);
         }
-        K::IndirectCall { target, args, .. } => {
+        K::IndirectCall {
+            target, args, env, ..
+        } => {
             out.push(target);
             out.extend(args);
+            out.push(env);
         }
         K::ArrayElemsCopy {
             dst,

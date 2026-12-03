@@ -184,6 +184,8 @@ pub enum HExprKind {
         before: Vec<HStmt>,
         value: Box<HExpr>,
         after: Vec<HStmt>,
+        /// A ref argument passes the place itself to the callee.
+        by_ref: bool,
     },
     Binary {
         op: BinOp,
@@ -213,6 +215,8 @@ pub enum HExprKind {
     /// (which would make ARC release a table index as if it were a funcbox).
     IndirectCall {
         target: Box<HExpr>,
+        env_slot: GlobalId,
+        env: Box<HExpr>,
         sig: TypeId,
         args: Vec<HExpr>,
     },

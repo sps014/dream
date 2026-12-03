@@ -140,11 +140,14 @@ pub fn hir_expr_edges(e: &crate::HExpr, out: &mut HirEdges) {
                 hir_expr_edges(a, out);
             }
         }
-        K::IndirectCall { target, args, .. } => {
+        K::IndirectCall {
+            target, args, env, ..
+        } => {
             hir_expr_edges(target, out);
             for a in args {
                 hir_expr_edges(a, out);
             }
+            hir_expr_edges(env, out);
         }
         K::InterfaceCall {
             receiver,
@@ -190,6 +193,7 @@ pub fn hir_expr_edges(e: &crate::HExpr, out: &mut HirEdges) {
             before,
             value,
             after,
+            ..
         } => {
             hir_body_edges(before, out);
             hir_expr_edges(value, out);
